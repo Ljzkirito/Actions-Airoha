@@ -37,12 +37,12 @@
 #   于是它拿 setup-go 的 Go 直接把 1.27.4 编一遍就完事。
 #
 # 【换包与自举的关系】
-#   本分支不换包：25.12 的 feeds 在 adguardhome、cloudflared、tailscale、telegraf
-#   等包里写死了 PKG_BUILD_DEPENDS:=golang1.27/host；换成 sbwml 的单版本旧布局
+#   本分支不换包：feeds 在 adguardhome、cloudflared、tailscale、telegraf
+#   等包里写死了 PKG_BUILD_DEPENDS:=golang1.27/host，换成 sbwml 的单版本旧布局
 #   （包名只有 "golang"）后名字对不上，会出现
 #     WARNING: ... has a build dependency on 'golang1.27/host', which does not exist
 #   而且 Go 的构建顺序失去保证（干净构建时会 go: command not found）。
-#   25.12 自带的 golang1.27 与 sbwml 27.x 同为 Go 1.27.4、PKG_HASH 一致，换也没收益。
+#   feeds 自带的 golang1.27 与 sbwml 27.x 同为 Go 1.27.4、PKG_HASH 一致，换也没收益。
 #
 
 set -eu

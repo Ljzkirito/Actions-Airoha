@@ -10,7 +10,7 @@
 # 用途：OpenWrt DIY 脚本第 2 部分（feeds install 之后执行）
 #
 # 由工作流 step "Load custom configuration (diy-part2.sh)" 调用：工作流先 cd 进
-# ImmortalWrt/，再执行本脚本。执行时机在 feeds update/install 之后，所以
+# ponwrt/，再执行本脚本。执行时机在 feeds update/install 之后，所以
 #   - feeds/ 下的包可以直接删、可以覆盖（下一步 make 只会按配置编译）
 #   - package/ 是本地的包目录，会递归被扫描，克隆进来的目录不用再 feeds install
 # 做的事：换掉几个上游包 → 按 ADDITIONAL_PACKAGES 克隆附加插件集 →
@@ -34,7 +34,7 @@ KDAE_REPO="https://github.com/kenzok8/openwrt-daede"
 # ---------------------------------------------------------------------------
 # 构建参数
 # ---------------------------------------------------------------------------
-# golang/host 解析到的 Go 主次版本号（25.12 feeds 默认 1.26）。必须与
+# golang/host 解析到的 Go 主次版本号（当前 feeds 默认 1.27）。必须与
 # feeds/packages/lang/golang 里已有的 golangX.Y 包对应；上游新增版本后再改这一行。
 GO_VERSION="1.27"
 
@@ -148,11 +148,11 @@ git clone https://github.com/sbwml/packages_lang_rust feeds/packages/lang/rust
 # feeds/packages/lang/golang/golang/Makefile 只是个转发包：
 # HOST_BUILD_DEPENDS:=golang$(GO_DEFAULT_VERSION)/host。所以写
 # PKG_BUILD_DEPENDS:=golang/host 的包都会经 GO_DEFAULT_VERSION 解析，
-# 一条 sed 就能把它们一起切到 $GO_VERSION；golang$GO_VERSION 在 25.12
-# 的 feeds 里本来就有，只是不是默认版本。
+# 一条 sed 就能把它们一起切到 $GO_VERSION；golang$GO_VERSION 在 feeds 里
+# 本来就有，只是不一定被设为默认版本。
 #
 # GO_VERSION 写错（拼错，或上游还没发布就提前改）只会告警并跳过改写：
-# 构建继续用 feed 默认的 1.26，而不是让整个 run 失败。"::warning::" 是
+# 构建继续用 feed 默认版本，而不是让整个 run 失败。"::warning::" 是
 # GitHub Actions 的 workflow command，所以提示会以注解形式出现在 run
 # 摘要里，不只是在原始日志里。
 GOLANG_DIR=feeds/packages/lang/golang
@@ -179,8 +179,8 @@ ADDITIONAL_PACKAGES="${ADDITIONAL_PACKAGES:-none}"
 # 那两行则是 dae/daed 编译 eBPF 时找不到 clang。排在第一位，片段内容顺序不影响取值。
 ADDITIONAL_CONFIGS=(toolchain.config)
 
-# 本脚本的工作目录是 ImmortalWrt/（工作流先 cd 进去再调用），但 CONFIG_FILE
-# 是 Actions-MT7981 仓库根目录下 configs/ 里的文件名。这里一次性解析成绝对
+# 本脚本的工作目录是 ponwrt/（工作流先 cd 进去再调用），但 CONFIG_FILE
+# 是 Actions-Airoha 仓库根目录下 configs/ 里的文件名。这里一次性解析成绝对
 # 路径，下面的 sed/cat 与存在性检查就不用关心当前目录。
 WORKSPACE="${GITHUB_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CONFIG_PATH="$WORKSPACE/configs/$CONFIG_FILE"
@@ -231,7 +231,9 @@ case "$ADDITIONAL_PACKAGES" in
     git clone --depth=1 "$SBWML_REPO" package/helloworld
     git clone --depth=1 -b v5 "$MosDNS_REPO" package/mosdns
     remove_feed_duplicates package/mosdns
-    rm -rf package/helloworld/smartdns && echo "Removed package/helloworld/smartdns"
+    # 上游 helloworld 若带 mosdns/smartdns，与单独克隆的 package/mosdns、package/smartdns-custom 重名
+    rm -rf package/helloworld/mosdns package/helloworld/smartdns
+    echo "Removed package/helloworld/{mosdns,smartdns}"
     # 如果要使用mihomo-alpha，请rm -rf package/helloworld/mihomo-meta
     remove_feed_duplicates package/helloworld
     ;;
@@ -257,7 +259,7 @@ case "$ADDITIONAL_PACKAGES" in
 esac
 
 # 把上面 case 选中的配置片段追加到 CONFIG_PATH（已解析成绝对路径），顺序就是
-# 列出的顺序。工作流随后会把 CONFIG_FILE 移成 ImmortalWrt/.config，所以要赶在
+# 列出的顺序。工作流随后会把 CONFIG_FILE 移成 ponwrt/.config，所以要赶在
 # 那一步之前追加。
 for cfg in "${ADDITIONAL_CONFIGS[@]}"; do
   CONFIG_FRAGMENT="$WORKSPACE/configs/$cfg"

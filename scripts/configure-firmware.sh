@@ -1,11 +1,10 @@
 #!/bin/bash
 #
-# 按工作流输入配置固件选项（Actions-MT7981）。
+# 按工作流输入配置固件选项（PonWrt / Nokia XG-040G-MF）。
 #
-# 由 .github/workflows/Build_mt7981.yml 的 "Configure firmware options" 步骤调用。
+# 由 .github/workflows/Build_ponwrt.yml 的 "Configure firmware options" 步骤调用。
 #
 # 需要的环境变量：
-#   CONFIG_FILE            仓库根目录 configs/ 下的构建配置文件名
 #   LAN_IP                 CIDR 形式的 LAN IPv4 地址（仅 RFC 1918 私有地址，
 #                          如 192.168.6.1/24）；前缀决定
 #                          package/base-files/files/bin/config_generate 里的 LAN 掩码
@@ -18,9 +17,8 @@
 # LAN_IP 非法时（格式错、不是 RFC 1918、前缀越界、或取了该子网的网络/广播地址），
 # 脚本打印警告并回退到 DEFAULT_LAN_IP（192.168.6.1/24），而不是让构建失败。
 #
-# 在 Actions-MT7981 仓库根目录运行（GitHub Actions 就是这样）。设了
-# $GITHUB_WORKSPACE 时脚本会切到该目录，否则保持当前目录；
-# configs/CONFIG_FILE 与 ImmortalWrt/ 都相对它解析。
+# 在本仓库根目录运行（GitHub Actions 就是这样）。设了 $GITHUB_WORKSPACE 时以它为根，
+# 否则取脚本所在目录的上一级；ponwrt/ 相对它解析。
 #
 # 只改两层东西：
 #   1. configs/<CONFIG_FILE> 里与下面几个选项有关的行（先删旧行再按输入重写，
@@ -93,7 +91,8 @@ if ! lan_parse "$LAN_INPUT"; then
   lan_parse "$LAN_INPUT" || { echo "错误：默认值 $LAN_INPUT 无效" >&2; exit 1; }
 fi
 
-CONFIG_GENERATE="ImmortalWrt/package/base-files/files/bin/config_generate"
+WORKSPACE="${GITHUB_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+CONFIG_GENERATE="$WORKSPACE/ponwrt/package/base-files/files/bin/config_generate"
 [ -f "$CONFIG_GENERATE" ] || { echo "错误：找不到 $CONFIG_GENERATE" >&2; exit 1; }
 grep -qE '192\.168\.[0-9]{1,3}\.1' "$CONFIG_GENERATE" || {
   echo "错误：$CONFIG_GENERATE 中找不到可替换的 192.168.x.1 默认 LAN IP" >&2

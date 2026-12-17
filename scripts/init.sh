@@ -46,12 +46,11 @@ UBUNTU_CODENAME="$VERSION_CODENAME"
 #
 # GCC_VERSION 只影响「主机侧」编译，跟固件里的
 # 交叉编译器无关：目标 GCC 由源码树里的 toolchain/gcc/Config.version 决定，
-# 本分支源码（chasey-dev/immortalwrt-mt798x-rebase，25.12 分支）默认是 14.3.0
-# （从源码自行构建，菜单里还可选 12.3.0 / 13.4.0 / 15.2.0），
-# 改这里的 GCC_VERSION 不会改变固件的编译器版本。
+# 当前源码配置（PonWrt，Linux 6.18）使用的是 14.4.0，改这里的 GCC_VERSION
+# 不会改变固件的编译器版本。
 #
-# Ubuntu 26.04 默认 gcc 就是 15（另有 13.4.0 / 14.3.0 可选），25.12 的
-# include/prereq-build.mk 只要求 >= 8。这里跟随镜像默认钉 15；若某个 host 工具因
+# Ubuntu 26.04 默认 gcc 就是 15（另有 13.4.0 / 14.3.0 可选），PonWrt 的
+# include/prereq-build.mk 只要求版本足够新。这里跟随镜像默认钉 15；若某个 host 工具因
 # GCC 14+ 的 C23 默认（implicit-function-declaration 变 error）编不过，把
 # GCC_VERSION 退到 14 或 13 即可，其它地方不用动。
 # ---------------------------------------------------------------------------
@@ -110,14 +109,14 @@ else
 	exit 1
 fi
 
-# padjffs2：跟 25.12 分支对齐（原脚本拉的是 main，和 25.12 的镜像布局不完全同源）
+# padjffs2：取自 openwrt/openwrt 的 openwrt-25.12 分支工具源码现场编译
 curl -fLO "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-25.12/tools/padjffs2/src/padjffs2.c"
 gcc -Wall -Werror -o "padjffs2" "padjffs2.c"
 strip "padjffs2"
 rm -rf "padjffs2.c" "/usr/bin/padjffs2"
 cp -fp "padjffs2" "/usr/bin/padjffs2"
 
-# po2lmo：同样对齐 25.12 的 luci 分支（该分支源码在 lib/ 子目录，make 目标一致）
+# po2lmo：取自 openwrt/luci 的 openwrt-25.12 分支（源码在 modules/luci-base/src 下）
 git clone --filter=blob:none --no-checkout --depth=1 -b openwrt-25.12 \
 	"https://github.com/openwrt/luci.git" "po2lmo"
 pushd "po2lmo" >/dev/null
