@@ -15,6 +15,7 @@
 - **可配 LAN IP**：支持 RFC 1918 私有地址的 CIDR 输入，并同步修改首次启动模板中的 LAN 地址与 netmask。
 - **可选附加插件集**：`helloworld`、`passwall`、`passwall2`、`nikki`、`all-sbwml`、`honk-kenzok8`、`daede-kenzok8`，以及只编基础固件的 `none`。
 - **包源替换**：构建时按脚本替换 SmartDNS、Argon 主题、Rust 工具链等 feeds 包，并按档位克隆附加插件集。
+- **SmartDNS 精简版**：主配置启用 `smartdns-lite`（复用系统 OpenSSL 3.5，不打包额外运行时）+ `smartdns-ui` 与 `luci-app-smartdns-lite` 管理页，与 `diy-part2.sh` 中替换后的自定义 SmartDNS 包保持一致。
 - **构建加速**：可选 `cachewrtbuild` 缓存 toolchain；跳过 `golang-bootstrap` 的五级自举，直接使用 runner 上的 Go。
 - **自动发布**：Release 标签为时间戳，附带构建信息与 `build.config`；自动清理旧 Release 与旧 workflow 运行记录。
 
