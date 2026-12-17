@@ -64,7 +64,7 @@
 | Install feeds | `./scripts/feeds install -a` | - |
 | Load custom configuration (diy-part2.sh) | 替换 SmartDNS、Argon 主题、Rust 工具链，切换 `golang/host` 默认版本，按 `ADDITIONAL_PACKAGES` 克隆插件集并追加配置片段 | - |
 | Configure firmware options | `scripts/configure-firmware.sh` 替换源码树 `package/base-files/files/bin/config_generate` 中的默认 LAN IP 与 netmask | - |
-| Download package | 把主配置移成 `ponwrt/.config`，`make defconfig`，`make download -j8`，清理 `dl/` 中小于 1KB 的失败下载 | 90 min |
+| Download package | 把差分 seed 配置移成 `ponwrt/.config`，`make defconfig` 补齐上游默认值，再 `make download -j8`，清理 `dl/` 中小于 1KB 的失败下载 | 90 min |
 | Compile the firmware | `make -j$(nproc)`，失败时回退 `make -j1 V=s` | - |
 | Check space usage | 打印磁盘占用（取消时也执行） | - |
 | Upload bin directory | 仅 `UPLOAD_BIN_DIR=true` 时上传完整 `bin/` | - |
@@ -91,7 +91,7 @@
 ├── .github/workflows/Build_ponwrt.yml  # 唯一的工作流，手动触发
 ├── .gitattributes                          # 统一 LF 行尾
 ├── configs/
-│   ├── xg-040g-mf-ubi.config               # 主构建配置（Nokia XG-040G-MF）
+│   ├── xg-040g-mf-ubi.config               # 差分构建 seed（make defconfig 补全默认值）
 │   ├── toolchain.config                    # 主机侧 BPF/Go 工具链配置
 │   └── *.config                            # 各档附加插件集的配置片段
 ├── scripts/
@@ -106,7 +106,7 @@
 
 ### configs 说明
 
-`xg-040g-mf-ubi.config` 是完整的主构建配置，目标为 `airoha/an7583`，同时选中 `nokia_xg-040g-mf` 与 `nokia_xg-040g-mf-ubi` 两个设备 profile，最终由 `make defconfig` 补全。文件名沿用自选配置名，实际会构建两个 profile。
+`xg-040g-mf-ubi.config` 是**差分配置 seed**：只列出目标/设备选择与需要固化的配置项（含启用 DEVEL、SmartDNS-lite、关闭未启用插件的残留选项等），不再包含整份 `.config` 的 `is not set` 默认项。工作流在 `Download package` 步骤把它移成 `.config`，再由 `make defconfig` 补齐其余上游默认值；可在完整构建树中执行 `./scripts/diffconfig.sh > seed.config` 重新生成同类文件。
 
 其余 `*.config` 是**配置片段**，由 `diy-part2.sh` 追加到主配置尾部，顺序即 `ADDITIONAL_CONFIGS` 里的顺序；`none` 档只追加 `toolchain.config`。
 
@@ -125,7 +125,7 @@
 
 ### 1. 修改默认配置
 
-直接编辑 `configs/xg-040g-mf-ubi.config`，或在本地克隆上游后 `make menuconfig` 并导出配置再覆盖。也可以修改工作流 `env` 中的 `CONFIG_FILE` 指向 `configs/` 下其他配置文件。
+直接编辑 `configs/xg-040g-mf-ubi.config`（差分配置 seed）；也可以在本地完整构建树中 `make menuconfig` 后执行 `./scripts/diffconfig.sh > seed.config` 重新生成。还可以修改工作流 `env` 中的 `CONFIG_FILE` 指向 `configs/` 下其他配置文件。
 
 ### 2. 换包源 / 增删插件
 

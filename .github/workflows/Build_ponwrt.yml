@@ -213,7 +213,7 @@ jobs:
       id: package
       timeout-minutes: 90
       run: |
-        # 差分配置进 .config，defconfig 把上游默认值补全
+        # 差分 seed 配置进 .config，defconfig 把上游默认值补全
         [ -e configs/$CONFIG_FILE ] && mv configs/$CONFIG_FILE ponwrt/.config
         cd ponwrt
         make defconfig
