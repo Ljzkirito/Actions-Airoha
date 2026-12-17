@@ -1,0 +1,323 @@
+#
+# Copyright (c) 2019-2020 P3TERX <https://p3terx.com>
+#
+# This is free software, licensed under the MIT License.
+# See /LICENSE for more information.
+#
+# https://github.com/P3TERX/Actions-OpenWrt
+# 用途：用 GitHub Actions 云编译 OpenWrt
+# 硬盘释放来自于https://github.com/klttr/ActionsBuildOpenWRT
+#
+
+name: Build mt7981
+
+on:
+  workflow_dispatch:
+    inputs:
+      ADDITIONAL_PACKAGES:
+        description: '附加插件集'
+        default: 'none'
+        options:
+          - 'none'
+          - 'helloworld'
+          - 'passwall'
+          - 'passwall2'
+          - 'nikki'
+          - 'all-sbwml'
+          - 'honk-kenzok8'
+          - 'daede-kenzok8'
+        type: choice
+      LanIP:
+        description: 'LAN 地址（CIDR，例如 192.168.6.1/24；非法输入回退为下面的默认值）'
+        default: '192.168.1.1/24'
+        type: string
+      Cache:
+        description: '使用缓存加速编译'
+        default: false
+        type: boolean
+
+env:
+  REPO_URL: https://github.com/pbs05/ponwrt
+  REPO_BRANCH: master
+  CONFIG_FILE: xg-040g-mf-ubi.config
+  FEEDS_CONF: feeds.conf.default
+  UPLOAD_BIN_DIR: false
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+      contents: write
+
+    steps:
+    - name: Check Server Performance
+      run: |
+        echo "警告⚠"
+        echo "分配的服务器性能有限，若选择的插件过多，务必注意CPU性能！"
+        echo -e "已知CPU型号(降序): 7763，8370C，8272CL，8171M，E5-2673\n"
+        echo "--------------------------CPU信息--------------------------"
+        echo "CPU物理数量: $(cat /proc/cpuinfo | grep "physical id" | sort | uniq | wc -l)"
+        echo "CPU核心数量: $(nproc)"
+        echo -e "CPU型号信息:$(cat /proc/cpuinfo | grep -m1 name | awk -F: '{print $2}')\n"
+        echo "--------------------------内存信息--------------------------"
+        echo "内存总量: $(free -h | awk '/^Mem:/{print $2}')"
+        # lshw 不是所有镜像版本都预装，取不到就跳过，别让这一步变红
+        sudo lshw -short -C memory 2>/dev/null | grep -E 'GiB|MiB' || true
+        echo "--------------------------硬盘信息--------------------------"
+        # 整盘计数：lsblk -d 只列顶层设备，TYPE=disk 可同时覆盖 sd*/nvme*/vda，
+        # loop* 是 snap/镜像的挂载点，不算物理盘
+        echo "硬盘数量: $(lsblk -dn -o TYPE | grep -c '^disk$' || true)"
+        lsblk -d -o NAME,SIZE,ROTA,TYPE,MODEL | sed '1d'
+        df -hT
+
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Initialization environment
+      timeout-minutes: 15
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        # 释放 runner 上与本构建无关的预装 SDK / 运行时。
+        sudo rm -rf \
+          /usr/local/lib/android /usr/local/aws* \
+          /usr/local/share/{chromium,powershell,vcpkg} \
+          /opt/{google,microsoft,az,containerd} \
+          /usr/share/{swift,dotnet} /usr/lib/{firefox*,chromium*,jvm} \
+          /usr/local/share/{chromedriver-linux64,edge_driver,gecko_driver}
+        sudo -E bash "$GITHUB_WORKSPACE/scripts/init.sh"
+        sudo -E systemctl daemon-reload
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown "$USER:$(id -g)" /workdir
+
+    # 宿主 Go：既给 feeds 里的 golang 包当 bootstrap 根（见 Configure golang-bootstrap），
+    # 也给少数在编译期调用 go 的 host 工具兜底。用 oldstable 而不是 stable，
+    # 避免刚发布的版本在绕不开的 host 工具链上翻车。
+    - name: Setup Go toolchain
+      id: setup-go
+      uses: actions/setup-go@v7
+      with:
+        go-version: 'oldstable'
+        check-latest: false
+        cache: false
+
+    - name: Configure golang-bootstrap
+      env:
+        GOLANG_BOOTSTRAP_ROOT: ${{ steps.setup-go.outputs.GOROOT }}
+      run: |
+        echo "Installed Go version: ${{ steps.setup-go.outputs.go-version }}"
+        bash "$GITHUB_WORKSPACE/scripts/golang.sh" "$GITHUB_WORKSPACE/configs/toolchain.config"
+        grep GOLANG "$GITHUB_WORKSPACE/configs/toolchain.config" || true
+
+    - name: Install LLVM toolchain
+      if: github.event.inputs.ADDITIONAL_PACKAGES == 'all-sbwml' || github.event.inputs.ADDITIONAL_PACKAGES == 'daede-kenzok8'
+      uses: sbwml/actions@install-llvm
+
+    # action 只跑了一句 clang --version：既不做完整性校验，也不确认 bpf.mk 实际
+    # 要的另外四件（llc / opt / llvm-dis / llvm-strip）和 BPF 后端在不在。
+    # 缺了会在十几分钟后的包编译里报 "xxx-not-found"，这里几行提前失败。
+    - name: Verify LLVM toolchain
+      if: github.event.inputs.ADDITIONAL_PACKAGES == 'all-sbwml' || github.event.inputs.ADDITIONAL_PACKAGES == 'daede-kenzok8'
+      run: |
+        for t in clang llc opt llvm-dis llvm-strip; do
+          [ -x "/opt/clang/bin/$t" ] || { echo "错误：缺少 /opt/clang/bin/$t" >&2; exit 1; }
+        done
+        /opt/clang/bin/clang --target=bpfel -dM -E - </dev/null >/dev/null
+        /opt/clang/bin/clang --version | head -n 1
+
+    - name: Install latest UPX
+      uses: crazy-max/ghaction-upx@v4
+      with:
+        version: latest
+        install-only: true
+
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        echo "Cloning $REPO_URL (branch $REPO_BRANCH) as ponwrt"
+        git clone -b "$REPO_BRANCH" --depth=1 "$REPO_URL" ponwrt
+        # 源码放 /workdir（nvme），工作区里留软链，后续 step 仍可用相对路径
+        ln -sf /workdir/ponwrt $GITHUB_WORKSPACE/ponwrt
+
+    - name: Apply patches
+      run: |
+        set -euo pipefail
+        PATCH_DIR="$GITHUB_WORKSPACE/patch"
+
+        shopt -s nullglob
+        PATCHES=("$PATCH_DIR"/*.patch)
+        if [ ! -d "$PATCH_DIR" ] || [ ${#PATCHES[@]} -eq 0 ]; then
+          echo "No patch directory or no .patch files in $PATCH_DIR, skipping."
+          exit 0
+        fi
+
+        echo "Applying ${#PATCHES[@]} patch(es) from $PATCH_DIR to ponwrt"
+        cd ponwrt
+
+        # 按文件名顺序应用（001-...、002-...）
+        while IFS= read -r p; do
+          echo "Applying patch: $(basename "$p")"
+          patch -p1 --batch --forward < "$p"
+        done < <(printf '%s\n' "${PATCHES[@]}" | LC_ALL=C sort)
+
+        echo "All patches from $PATCH_DIR applied successfully."
+
+    # 只缓存 toolchain/ccache，不改动构建产物；首次运行仍是完整编译。
+    - name: Cache Toolchain
+      uses: HiGarfield/cachewrtbuild@main
+      if: github.event.inputs.Cache == 'true'
+      with:
+        ccache: 'false'
+        clean: 'false'
+        mixkey: 'aarch64'
+        prefix: ${{ github.workspace }}/ponwrt
+
+    # feeds update 之前：仓库根有 feeds.conf.default 就替换上游同名文件
+    - name: Load custom feeds (diy-part1.sh)
+      run: |
+        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF ponwrt/feeds.conf.default
+        chmod +x $GITHUB_WORKSPACE/scripts/diy-part1.sh
+        cd ponwrt
+        $GITHUB_WORKSPACE/scripts/diy-part1.sh
+
+    - name: Update feeds
+      run: cd ponwrt && ./scripts/feeds update -a
+
+    - name: Install feeds
+      run: cd ponwrt && ./scripts/feeds install -a
+
+    # feeds install 之后：仓库根有 files/ 就覆盖进源码树，然后跑 diy-part2.sh
+    - name: Load custom configuration (diy-part2.sh)
+      env:
+        ADDITIONAL_PACKAGES: ${{ github.event.inputs.ADDITIONAL_PACKAGES }}
+      run: |
+        [ -e files ] && mv files ponwrt/files
+        chmod +x $GITHUB_WORKSPACE/scripts/diy-part2.sh
+        cd ponwrt
+        $GITHUB_WORKSPACE/scripts/diy-part2.sh
+
+    # 这里的输入永远优先于 configs/*.config 里的同名条目（脚本先删旧行再重写）
+    - name: Configure firmware options
+      env:
+        LAN_IP: ${{ github.event.inputs.LanIP }}
+      run: |
+        chmod +x "$GITHUB_WORKSPACE/scripts/configure-firmware.sh"
+        "$GITHUB_WORKSPACE/scripts/configure-firmware.sh"
+
+    - name: Download package
+      id: package
+      timeout-minutes: 90
+      run: |
+        # 差分配置进 .config，defconfig 把上游默认值补全
+        [ -e configs/$CONFIG_FILE ] && mv configs/$CONFIG_FILE ponwrt/.config
+        cd ponwrt
+        make defconfig
+        make download -j8
+        # 小于 1KB 的多半是 404/超时留下的残file，留着会让后面的编译反复失败
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile the firmware
+      id: compile
+      run: |
+        cd ponwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 V=s
+        echo "status=success" >> $GITHUB_OUTPUT
+        echo "DEVICE_NAME=_mt7981" >> $GITHUB_ENV
+        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
+
+    - name: Upload bin directory
+      uses: actions/upload-artifact@v7
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+      with:
+        name: ponwrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        path: ponwrt/bin
+
+    - name: Organize files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+        cd ponwrt/bin/targets/*/*
+        rm -rf packages
+        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@v7
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+        name: ponwrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        path: ${{ env.FIRMWARE }}
+
+    - name: Generate release tag
+      id: tag
+      if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+
+        # 内核版本取自克隆下来的源码树：target/linux/generic/kernel-<ver> 里的 LINUX_KERNEL_HASH-<完整版本> = <hash>
+        # 只认带数字的明细文件（target/linux/generic/kernel-6.12）；kernel-version.mk / kernel.mk 是构建脚本，没有哈希行
+        KERNEL_FILE=$(grep -l '^LINUX_KERNEL_HASH-[0-9]' ponwrt/target/linux/generic/kernel-[0-9]* 2>/dev/null | sort -V | tail -n1)
+        KERNEL_VERSION=$(sed -n 's/^LINUX_KERNEL_HASH-\([0-9][0-9.]*\)[[:space:]]*=.*/\1/p' "$KERNEL_FILE" 2>/dev/null | head -n1)
+        KERNEL_VERSION="${KERNEL_VERSION:-unknown}"
+
+        # 实际编译的那份代码的 commit；取不到时退回分支链接
+        SOURCE_COMMIT=$(git -C ponwrt rev-parse --short HEAD 2>/dev/null || true)
+        if [ -n "$SOURCE_COMMIT" ]; then
+          SOURCE_LINK="$REPO_URL/commit/$SOURCE_COMMIT"
+        else
+          SOURCE_COMMIT="unknown"
+          SOURCE_LINK="$REPO_URL/tree/$REPO_BRANCH"
+        fi
+
+        cat > release.txt <<EOF
+        ## ponwrt mt7981 360t7 & wr30u Release $(date +"%Y.%m.%d-%H:%M")
+
+        ### 构建信息
+        - 源码仓库: $REPO_URL
+        - 源码分支: [$REPO_BRANCH]($REPO_URL/tree/$REPO_BRANCH)
+        - 源码 Commit: [$SOURCE_COMMIT]($SOURCE_LINK)
+        - 配置文件: $CONFIG_FILE
+        - 内核版本: $KERNEL_VERSION
+        - 管理地址: ${{ github.event.inputs.LanIP }}
+        - 编译缓存: ${{ github.event.inputs.Cache }}
+        - 附加插件集: ${{ github.event.inputs.ADDITIONAL_PACKAGES }}
+
+        EOF
+
+        echo "status=success" >> $GITHUB_OUTPUT
+        mv ponwrt/.config ponwrt/build.config
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v3
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      with:
+        token: ${{ github.token }}
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: |
+          ${{ env.FIRMWARE }}/*sysupgrade*
+          ${{ env.FIRMWARE }}/*initramfs*
+          ponwrt/build.config
+
+    - name: Remove old Releases and Workflows
+      uses: ophub/delete-releases-workflows@main
+      # 只在本次真出了固件时清理：编译失败不该动历史 Release 与运行记录
+      if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success' && !cancelled()
+      with:
+        delete_releases: true
+        releases_keep_latest: 10
+        delete_tags: true
+        delete_workflows: true
+        workflows_keep_day: 10
+        gh_token: ${{ github.token }}
