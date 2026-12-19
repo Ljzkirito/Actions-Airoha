@@ -310,7 +310,6 @@ jobs:
           ${{ env.FIRMWARE }}/*sysupgrade*
           ${{ env.FIRMWARE }}/*recovery*
           ${{ env.FIRMWARE }}/*initramfs*
-          ${{ env.FIRMWARE }}/*factory*
           ponwrt/build.config
 
     - name: Remove old Releases and Workflows

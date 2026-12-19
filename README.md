@@ -2,7 +2,7 @@
 
 [![Build ponwrt](https://github.com/Ljzkirito/Actions-Airoha/actions/workflows/Build_ponwrt.yml/badge.svg)](https://github.com/Ljzkirito/Actions-Airoha/actions/workflows/Build_ponwrt.yml)
 
-使用 GitHub Actions 云编译 **PonWrt** 固件，目标设备 **Nokia XG-040G-MF**（Airoha AN7583，Linux 6.18）。一次构建同时产出 `nokia_xg-040g-mf` 与 `nokia_xg-040g-mf-ubi` 两个 profile 的固件，并自动发布到 Releases。
+使用 GitHub Actions 云编译 **PonWrt** 固件，目标设备 **Nokia XG-040G-MF**（Airoha AN7583，Linux 6.18）。仅构建 `nokia_xg-040g-mf-ubi`（UBI 布局）profile 的固件，并自动发布到 Releases。
 
 - 源码：[pbs05/ponwrt](https://github.com/pbs05/ponwrt)，分支 `master`。
 - PonWrt 基于 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt)，增加对 Airoha AN7581 / AN7583 PON 设备的支持；本仓库仅针对 AN7583 的 Nokia XG-040G-MF。
@@ -11,7 +11,7 @@
 ## 固件特性
 
 - **单一上游**：固定跟随 `pbs05/ponwrt` 的 `master` 分支。
-- **双 profile 单次构建**：同时产出 `nokia_xg-040g-mf` 与 `nokia_xg-040g-mf-ubi`（UBI 布局）固件。
+- **单一 UBI profile**：仅构建 `nokia_xg-040g-mf-ubi`（UBI 布局）固件，不再生成标准 `nokia_xg-040g-mf` 镜像。
 - **可配 LAN IP**：支持 RFC 1918 私有地址的 CIDR 输入，并同步修改首次启动模板中的 LAN 地址与 netmask。
 - **可选附加插件集**：`helloworld`、`passwall`、`passwall2`、`nikki`、`all-sbwml`、`honk-kenzok8`、`daede-kenzok8`，以及只编基础固件的 `none`。
 - **包源替换**：构建时按脚本替换 SmartDNS、Argon 主题、Rust 工具链等 feeds 包，并按档位克隆附加插件集。
@@ -23,7 +23,6 @@
 
 | SoC | 设备 | Profile | 镜像定义 | 原厂校准/身份数据 |
 | --- | --- | --- | --- | --- |
-| AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf` | `sysupgrade.bin`、`factory-kernel.bin`、`factory-rootfs.bin` | `bosa`、`ri` |
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf-ubi` | `sysupgrade.itb`、`recovery.itb`，另带 `preloader.bin`、`bl31-uboot.fip` | `bosa`、`ri` |
 
 > **刷机提示**：不同 profile 的镜像与分区布局不同，请勿混刷。刷机前务必通过 [AN758x-Stock2UBI](https://github.com/pbs05/an758x-stock2ubi) 备份原厂固件及 `bosa`、`ri` 等校准/身份数据；启动镜像与 Web 恢复界面由 [AN758x U-Boot](https://github.com/pbs05/uboot-an758x) 提供。刷入后通过 U-Boot Web 或 LuCI 的“网络 → PON → 配置 → PON board data”恢复原厂数据，具体步骤以上游 [PonWrt README](https://github.com/pbs05/ponwrt/blob/master/README_zh.md) 为准。
@@ -71,7 +70,7 @@
 | Organize files | 删除 `bin/.../packages`，定位固件目录 | - |
 | Upload firmware directory | 上传固件目录 artifact | - |
 | Generate release tag | 标签 `YYYY.MM.DD-HHMM`，生成 `release.txt`（含源码仓库/分支/commit、配置、内核版本与输入参数），并把 `.config` 留作 `build.config` | - |
-| Upload firmware to release | 上传 `*sysupgrade*`、`*recovery*`、`*initramfs*`、`*factory*` 与 `build.config` | - |
+| Upload firmware to release | 上传 `*sysupgrade*`、`*recovery*`、`*initramfs*` 与 `build.config` | - |
 | Remove old Releases and Workflows | 保留最近 10 个 Release，删除 10 天前的 workflow 运行记录（仅本次编译成功时执行） | - |
 
 ## 构建产物
@@ -81,7 +80,7 @@
   - `ponwrt_bin_xg-040g-mf_<YYYYMMDDHHMM>`：完整 `bin/`，仅当仓库变量 `UPLOAD_BIN_DIR=true` 时上传（默认 `false`）。
 - **Release**
   - 标签：`YYYY.MM.DD-HHMM`。
-  - 资产：`*sysupgrade*`、`*recovery*`、`*initramfs*`、`*factory*` 以及 `build.config`（本次构建使用的完整配置，便于复现）。`preloader.bin`、`bl31-uboot.fip` 等引导文件随固件目录上传到 artifact。
+  - 资产：`*sysupgrade*`、`*recovery*`、`*initramfs*` 以及 `build.config`（本次构建使用的完整配置，便于复现）。`preloader.bin`、`bl31-uboot.fip` 等引导文件随固件目录上传到 artifact。
   - 说明：`release.txt` 包含源码仓库、分支、commit 链接、配置文件、内核版本及本次输入参数。
 
 ## 仓库结构
@@ -115,7 +114,7 @@
 - `CONFIG_DEVEL=y` 与 `CONFIG_BPF_TOOLCHAIN_HOST=y` / `CONFIG_BPF_TOOLCHAIN_HOST_PATH="/opt/clang"` 是静态行，保证 BPF 包使用工作流安装到 `/opt/clang` 的 clang，而不是自建 `llvm-bpf`；
 - `CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT` 由 `golang.sh` 在构建时追加（GOROOT 只有跑起来才知道），让 `golang-bootstrap` 直接使用 runner 上的 Go，跳过五级自举。
 
-差分 seed 里 `CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_nokia_xg-040g-mf*` 两项同时开启，因此一次构建会生成两个 profile 的镜像。
+差分 seed 里仅开启 `CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_nokia_xg-040g-mf-ubi=y`，因此一次构建只生成 UBI profile 的镜像。
 
 ### 补丁
 
