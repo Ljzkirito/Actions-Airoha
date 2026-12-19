@@ -180,10 +180,10 @@ jobs:
     # feeds update 之前：仓库根有 feeds.conf.default 就替换上游同名文件
     - name: Load custom feeds (diy-part1.sh)
       run: |
-        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF ponwrt/feeds.conf.default
-        chmod +x $GITHUB_WORKSPACE/scripts/diy-part1.sh
+        [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" ponwrt/feeds.conf.default
+        chmod +x "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
         cd ponwrt
-        $GITHUB_WORKSPACE/scripts/diy-part1.sh
+        "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
 
     - name: Update feeds
       run: cd ponwrt && ./scripts/feeds update -a
@@ -197,9 +197,9 @@ jobs:
         ADDITIONAL_PACKAGES: ${{ github.event.inputs.ADDITIONAL_PACKAGES }}
       run: |
         [ -e files ] && mv files ponwrt/files
-        chmod +x $GITHUB_WORKSPACE/scripts/diy-part2.sh
+        chmod +x "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
         cd ponwrt
-        $GITHUB_WORKSPACE/scripts/diy-part2.sh
+        "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
 
     # 这里的输入永远优先于 configs/*.config 里的同名条目（脚本先删旧行再重写）
     - name: Configure firmware options
@@ -214,7 +214,8 @@ jobs:
       timeout-minutes: 90
       run: |
         # 差分 seed 配置进 .config，defconfig 把上游默认值补全
-        [ -e configs/$CONFIG_FILE ] && mv configs/$CONFIG_FILE ponwrt/.config
+        [ -e "configs/$CONFIG_FILE" ] || { echo "错误：找不到配置文件 configs/$CONFIG_FILE" >&2; exit 1; }
+        mv "configs/$CONFIG_FILE" ponwrt/.config
         cd ponwrt
         make defconfig
         make download -j8

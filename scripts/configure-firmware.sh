@@ -15,16 +15,13 @@
 # 主机位不能全 0（网络地址）或全 1（广播地址），要用子网内可分配的主机地址。
 #
 # LAN_IP 非法时（格式错、不是 RFC 1918、前缀越界、或取了该子网的网络/广播地址），
-# 脚本打印警告并回退到 DEFAULT_LAN_IP（192.168.6.1/24），而不是让构建失败。
+# 脚本打印警告并回退到 DEFAULT_LAN_IP（192.168.1.1/24），而不是让构建失败。
 #
 # 在本仓库根目录运行（GitHub Actions 就是这样）。设了 $GITHUB_WORKSPACE 时以它为根，
 # 否则取脚本所在目录的上一级；ponwrt/ 相对它解析。
 #
-# 只改两层东西：
-#   1. configs/<CONFIG_FILE> 里与下面几个选项有关的行（先删旧行再按输入重写，
-#      所以输入永远压过配置文件里的默认值）
-#   2. 源码树的 package/base-files/files/bin/config_generate —— 首次启动生成
-#      /etc/config/network 的模板，LAN IP 与静态接口的默认掩码都在这里
+# 只改源码树的 package/base-files/files/bin/config_generate —— 首次启动生成
+# /etc/config/network 的模板，LAN IP 与静态接口的默认掩码都在这里。
 set -euo pipefail
 
 # LAN IP：CIDR 形式（RFC 1918 私有地址 + 前缀），例如 192.168.6.1/24。

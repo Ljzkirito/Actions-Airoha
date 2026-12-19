@@ -115,7 +115,7 @@
 - `CONFIG_DEVEL=y` 与 `CONFIG_BPF_TOOLCHAIN_HOST=y` / `CONFIG_BPF_TOOLCHAIN_HOST_PATH="/opt/clang"` 是静态行，保证 BPF 包使用工作流安装到 `/opt/clang` 的 clang，而不是自建 `llvm-bpf`；
 - `CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT` 由 `golang.sh` 在构建时追加（GOROOT 只有跑起来才知道），让 `golang-bootstrap` 直接使用 runner 上的 Go，跳过五级自举。
 
-主配置里 `CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_nokia_xg-040g-mf*` 两项同时开启，因此一次构建会生成两个 profile 的镜像。
+差分 seed 里 `CONFIG_TARGET_DEVICE_airoha_an7583_DEVICE_nokia_xg-040g-mf*` 两项同时开启，因此一次构建会生成两个 profile 的镜像。
 
 ### 补丁
 
